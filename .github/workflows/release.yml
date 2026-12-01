@@ -55,4 +55,4 @@ jobs:
 
             已经装着旧版的客户端，启动 30 秒后会自动检查到这一版并提示更新。
           # 顺便产出 latest.json，客户端更新就靠它
-          includeUpdaterJson: true
+          uploadUpdaterJson: true
