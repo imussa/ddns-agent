@@ -56,3 +56,11 @@ jobs:
             已经装着旧版的客户端，启动 30 秒后会自动检查到这一版并提示更新。
           # 顺便产出 latest.json，客户端更新就靠它
           uploadUpdaterJson: true
+
+      # 包已经传上去了才查，但至少能把「签名对不上内置公钥」这种事故变成红叉，
+      # 而不是等客户端点了更新才发现。之前手抄公钥错一个字符就是这么栽的。
+      - name: 校验签名与内置公钥
+        shell: bash
+        run: |
+          msi=$(ls agent/src-tauri/target/release/bundle/msi/*.msi | head -1)
+          node scripts/verify-updater-sig.js "$msi" "$msi.sig"

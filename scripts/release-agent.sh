@@ -76,4 +76,7 @@ fs.writeFileSync(out, JSON.stringify(manifest, null, 2) + "\n");
 echo "==> 清单写到 $OUT/latest.json"
 cat "$OUT/latest.json"
 echo
+echo "==> 校验签名与客户端内置公钥是否匹配"
+node "$ROOT/scripts/verify-updater-sig.js" "$OUT/$NAME" "$OUT/latest.json"
+echo
 echo "把 $OUT 里的 latest.json 和 $NAME 同步到 ECS 的 server/updates/ 即可。"
