@@ -27,14 +27,15 @@ pnpm tauri build    # 打 MSI 安装包（per-user，装到 %LOCALAPPDATA%）
 pnpm tauri build --no-bundle  # 只编 exe，不打包
 ```
 
-发布走仓库根目录的 `scripts/release-agent.sh`：它会带上签名打 MSI，并把安装包和
-`latest.json` 写进 `server/updates/`。私钥在 `~/.ddns/updater.key`，不进仓库。
+发版走 GitHub Actions：打 `v*` tag 就会在 Windows runner 上签名打包，MSI 和
+`latest.json` 挂到 Release。只想在本机出个包自己装，用 `scripts/release-agent.sh`，
+产物落在 `server/updates/`。私钥在 `~/.ddns/updater.key`，线上用仓库 Secrets，不进仓库。
 
 ## 在线更新
 
 - 启动 30 秒后自查一次，之后每 24 小时一次；「关于」页也能手动查
-- 清单地址 `https://ddns.cloud.imussa.cn/updates/latest.json`，公钥内置在 `tauri.conf.json`
-- 下载后校验 minisign 签名，对不上就拒绝安装
+- 清单优先查 GitHub Releases 的 `latest.json`，拉不到再试 ECS 上的 `/updates/latest.json`
+- 公钥内置在 `tauri.conf.json`，下载后校验 minisign 签名，对不上就拒绝安装
 - 装的是 MSI：静默安装、装完自动启动新版，全程不需要管理员
 
 开发时可以用 `?page=settings` 直接打开指定页面，省得每次点。

@@ -1,5 +1,7 @@
 # ddns
 
+[![CI](https://github.com/imussa/ddns-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/imussa/ddns-agent/actions/workflows/ci.yml)
+
 自用的 DDNS 工具：桌面客户端采集出口 IP，经 MQTT 上报，服务端收到后更新阿里云域名解析。
 
 ## 组成
@@ -15,6 +17,6 @@
 已完成：窗口与托盘、配置持久化、MQTT 连接、出口 IP 采集（多源交叉校验）、变更即上报与心跳、
 自助注册（统一密码 + 同名提示）、服务端验签与阿里云 A 记录更新、处理结果回执、
 `check` / `set-ip` / `events` 命令行、服务端 `/ip` 与 `/healthz` 端点、
-客户端在线更新（`/updates/*` 托管 + minisign 签名校验）。
+客户端在线更新（GitHub Releases 托管 + minisign 签名校验）。
 
 未开始：告警推送、兜底巡检、DPAPI 凭据加密、开机自启、下行 `check` 命令。

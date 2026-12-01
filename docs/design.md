@@ -385,22 +385,24 @@ pnpm tauri build    # 本地打包：只出 MSI，不签名
 - 首次安装需 WebView2（Win10 1803+ 一般自带，安装器可配 bootstrapper 兜底）
 - 自签证书能省掉一堆 SmartScreen 提醒，但不必强求
 
-**发布流程**（`scripts/release-agent.sh`）：
+**发布流程**（GitHub Actions，`.github/workflows/release.yml`）：
 
 1. 改版本号：`tauri.conf.json`、`Cargo.toml`、`package.json` 三处
-2. 本机先 `pnpm tauri signer generate -w ~/.ddns/updater.key` 生成一次密钥对，
-   私钥**不进仓库**，丢了就只能让所有人手动重装
-3. `scripts/release-agent.sh --notes "本版改了什么"`：带签名打包 MSI、把 `.msi` 和
-   `latest.json` 写进 `server/updates/`
-4. 把 `server/updates/` 同步到 ECS 上同名目录（容器只读挂载它）
-5. 客户端启动 30 秒后自查一次，之后每 24 小时一次；也可以在「关于」页手动查
+2. 仓库 Secrets 里配好 `TAURI_SIGNING_PRIVATE_KEY`（`~/.ddns/updater.key` 的内容）和
+   `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；私钥**不进仓库**，丢了就只能让所有人手动重装
+3. `git tag v0.2.1 && git push origin v0.2.1`：workflow 校验 tag 与版本号一致后，
+   在 Windows runner 上签名打包，把 MSI、`.msi.sig`、`latest.json` 挂到 Release
+4. 客户端启动 30 秒后自查一次，之后每 24 小时一次；也可以在「关于」页手动查
+
+客户端默认查 `https://github.com/imussa/ddns-agent/releases/latest/download/latest.json`；
+第二个地址是 ECS 上那套 `/updates/`，GitHub 拉不到时兜底，服务端还有这个能力。
+
+本地想出一个包自己装（不走发布），仍然用 `scripts/release-agent.sh`，它只写
+`server/updates/`、不打 Release。
 
 只出 MSI，更新时装的也是同一个 MSI（`msiexec /i … /passive`）。实测非管理员会话里
 静默装、静默卸都能成功：ARP 条目落在 HKLM，但写它的是 Windows Installer 服务，
 不需要用户提权。
-
-以后把发版搬到 GitHub Releases，只需要换 `endpoints` 和清单托管位置，客户端和安装包
-都不用动。
 
 **首次上线的顺序**：先用 EMQX 的 WebSocket 控制台手工发一条上行消息，打通「EMQX → server → 阿里云」这一段，再接客户端。顺序反了会很难排查。
 

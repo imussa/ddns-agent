@@ -47,7 +47,10 @@
   },
   "plugins": {
     "updater": {
-      "endpoints": ["https://ddns.cloud.imussa.cn/updates/latest.json"],
+      "endpoints": [
+        "https://github.com/imussa/ddns-agent/releases/latest/download/latest.json",
+        "https://ddns.cloud.imussa.cn/updates/latest.json"
+      ],
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDI1ODAwNkVBQ0ZCOTEwOTEKUldTUkVMblA2Z2FBSmU2VFZzS3VVR20razRqOEZrMzc2NTZGUnVpcHZ2cXBWS2tsZUJqK3IzZFUK",
       "windows": {
         "installMode": "passive"

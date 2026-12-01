@@ -1,0 +1,58 @@
+name: Release
+
+# 打 tag 即发版：v0.2.1 -> Release "DDNS Agent v0.2.1"
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: 构建 MSI 并发布
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: agent/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: agent/src-tauri
+      - run: pnpm install --frozen-lockfile
+        working-directory: agent
+
+      # 客户端只认比自己新的版本号，tag 和配置对不上就会发一个永远升不上去的版本
+      - name: 检查 tag 与 tauri.conf.json 版本一致
+        shell: pwsh
+        run: |
+          $version = (Get-Content agent/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $tag = "${{ github.ref_name }}" -replace '^v', ''
+          if ($version -ne $tag) {
+            throw "tag 是 $tag，tauri.conf.json 里是 $version，先改成一致再发"
+          }
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: agent
+          # 开签名产物、只打 MSI，日常开发构建不受影响
+          args: --config src-tauri/tauri.release.conf.json
+          tagName: ${{ github.ref_name }}
+          releaseName: DDNS Agent ${{ github.ref_name }}
+          releaseBody: |
+            下载 `DDNS Agent_*_x64_zh-CN.msi` 安装（当前用户，不需要管理员）。
+
+            已经装着旧版的客户端，启动 30 秒后会自动检查到这一版并提示更新。
+          # 顺便产出 latest.json，客户端更新就靠它
+          includeUpdaterJson: true
