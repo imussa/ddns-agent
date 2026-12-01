@@ -1,0 +1,252 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::{Deserialize, Serialize};
+
+/// 应用配置。字段用 camelCase 序列化，前端直接对应。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppConfig {
+    pub client_id: String,
+    pub auto_connect: bool,
+    pub mqtt: MqttConfig,
+    pub auto_report: bool,
+    /// 上报主题前缀，最终主题 = {prefix}/{rr}
+    pub topic_prefix: String,
+    /// 注册主题，客户端发一条注册消息，服务端回送二级域名
+    pub register_topic: String,
+    pub register_ack_prefix: String,
+    /// 服务端处理完上报后回执的主题前缀
+    pub result_topic_prefix: String,
+    /// 统一密码，注册和 HMAC 签名共用，与服务端 ACCESS_PASSWORD 一致
+    pub password: String,
+    /// 本机实例标识，用来区分「同一台机器重连」和「另一台机器重名」
+    pub instance_id: String,
+    pub check_interval_secs: u64,
+    pub heartbeat_secs: u64,
+    pub ip_sources: Vec<IpSource>,
+    pub target: Target,
+}
+
+impl Default for AppConfig {
+    fn default() -> Self {
+        Self {
+            client_id: "ddns-agent".into(),
+            auto_connect: true,
+            mqtt: MqttConfig::default(),
+            auto_report: false,
+            topic_prefix: "ddns/v1/up".into(),
+            register_topic: "ddns/v1/register".into(),
+            register_ack_prefix: "ddns/v1/register/ack".into(),
+            result_topic_prefix: "ddns/v1/result".into(),
+            password: String::new(),
+            instance_id: new_instance_id(),
+            check_interval_secs: 120,
+            heartbeat_secs: 1800,
+            ip_sources: vec![
+                IpSource {
+                    name: "icanhazip".into(),
+                    url: "https://ipv4.icanhazip.com".into(),
+                    enabled: false,
+                },
+                IpSource {
+                    name: "ident.me".into(),
+                    url: "https://v4.ident.me".into(),
+                    enabled: false,
+                },
+            ],
+            target: Target::default(),
+        }
+    }
+}
+
+impl AppConfig {
+    /// 上报主题。服务端只认一个域名，所以主题里只有记录前缀。
+    pub fn report_topic(&self) -> Option<String> {
+        let rr = self.target.rr.trim();
+        if rr.is_empty() {
+            return None;
+        }
+        let prefix = trim_prefix(&self.topic_prefix, "ddns/v1/up");
+        Some(format!("{prefix}/{rr}"))
+    }
+
+    pub fn register_ack_topic(&self) -> String {
+        let prefix = trim_prefix(&self.register_ack_prefix, "ddns/v1/register/ack");
+        format!("{prefix}/{}", self.client_id.trim())
+    }
+
+    pub fn result_topic(&self) -> String {
+        let prefix = trim_prefix(&self.result_topic_prefix, "ddns/v1/result");
+        format!("{prefix}/{}", self.client_id.trim())
+    }
+}
+
+/// 把服务端下发的 IP 源插到列表最前面；已经有了就不动。返回是否有变化。
+pub fn merge_ip_source(cfg: &mut AppConfig, url: &str) -> bool {
+    let url = url.trim();
+    if url.is_empty() {
+        return false;
+    }
+    if cfg.ip_sources.iter().any(|source| source.url.trim() == url) {
+        return false;
+    }
+    cfg.ip_sources.insert(
+        0,
+        IpSource {
+            name: "服务端".into(),
+            url: url.to_string(),
+            enabled: true,
+        },
+    );
+    true
+}
+
+fn trim_prefix(raw: &str, fallback: &str) -> String {
+    let prefix = raw.trim().trim_end_matches('/');
+    if prefix.is_empty() {
+        fallback.to_string()
+    } else {
+        prefix.to_string()
+    }
+}
+
+pub fn new_instance_id() -> String {
+    let millis = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_millis())
+        .unwrap_or(0);
+    format!("{millis:x}-{:x}", std::process::id())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IpSource {
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+}
+
+impl Default for IpSource {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            url: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+/// 客户端只填记录前缀，二级域名由服务端注册时下发。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Target {
+    pub rr: String,
+}
+
+impl Default for Target {
+    fn default() -> Self {
+        Self { rr: String::new() }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MqttConfig {
+    pub host: String,
+    pub port: u16,
+    /// tcp | tls | ws | wss
+    pub transport: String,
+    /// 仅 ws / wss 使用
+    pub path: String,
+    pub username: String,
+    pub password: String,
+    pub keep_alive_secs: u64,
+    pub clean_session: bool,
+}
+
+impl Default for MqttConfig {
+    fn default() -> Self {
+        Self {
+            host: String::new(),
+            port: 1883,
+            transport: "tcp".into(),
+            path: "/mqtt".into(),
+            username: String::new(),
+            password: String::new(),
+            keep_alive_secs: 60,
+            clean_session: true,
+        }
+    }
+}
+
+impl MqttConfig {
+    pub fn is_ready(&self) -> bool {
+        !self.host.trim().is_empty() && self.port > 0
+    }
+}
+
+fn config_path(base: &Path) -> PathBuf {
+    base.join("config.json")
+}
+
+pub fn load(base: &Path) -> AppConfig {
+    let path = config_path(base);
+    let mut cfg = match fs::read(&path) {
+        Ok(bytes) => {
+            // 别的工具写出来的文件可能带 BOM，serde_json 不认
+            let text = String::from_utf8_lossy(&bytes);
+            let text = text.trim_start_matches('\u{feff}');
+            serde_json::from_str(text).unwrap_or_else(|err| {
+                eprintln!("配置文件解析失败，使用默认值: {err}");
+                AppConfig::default()
+            })
+        }
+        Err(_) => AppConfig::default(),
+    };
+
+    // instance_id 要跨重启稳定，否则每次启动都会把自己当成「另一台机器」
+    if cfg.instance_id.trim().is_empty() {
+        cfg.instance_id = new_instance_id();
+        let _ = save(base, &cfg);
+    }
+
+    cfg
+}
+
+pub fn save(base: &Path, cfg: &AppConfig) -> std::io::Result<()> {
+    fs::create_dir_all(base)?;
+    let text = serde_json::to_string_pretty(cfg)
+        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
+    fs::write(config_path(base), text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn 合并服务端下发的源() {
+        let mut cfg = AppConfig::default();
+        let url = "https://ddns.cloud.imussa.cn/ip";
+
+        assert!(merge_ip_source(&mut cfg, url));
+        assert_eq!(cfg.ip_sources[0].url, url);
+        assert!(cfg.ip_sources[0].enabled);
+        assert_eq!(cfg.ip_sources.len(), 3);
+
+        // 已经有了就不再插
+        assert!(!merge_ip_source(&mut cfg, url));
+        assert_eq!(cfg.ip_sources.len(), 3);
+
+        // 空值忽略
+        assert!(!merge_ip_source(&mut cfg, "   "));
+    }
+
+    #[test]
+    fn 默认不启用国外源() {
+        let cfg = AppConfig::default();
+        assert!(cfg.ip_sources.iter().all(|source| !source.enabled));
+    }
+}

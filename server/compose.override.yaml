@@ -1,0 +1,13 @@
+# 仅供本地构建生产镜像用，配合 compose.yaml 自动合并：
+#   docker compose build
+#   docker compose push          # 推到 ACR
+#
+# 这个文件不要传到 ECS：那边只需要 compose.yaml，直接 pull 现成的镜像。
+services:
+  ddns-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # 构建时装依赖用哪个源，可在 .env 或 shell 里用 PIP_INDEX 覆盖
+      args:
+        PIP_INDEX: ${PIP_INDEX:-https://pypi.tuna.tsinghua.edu.cn/simple}

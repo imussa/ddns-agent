@@ -1,0 +1,3 @@
+# 占位：compose 把 ./updates 只读挂进容器的 /app/updates，
+# 目录必须先存在，否则 docker 会以 root 身份建一个空目录。
+# 里面的内容（latest.json + 安装包）不进仓库，由 scripts/release-agent.sh 生成。

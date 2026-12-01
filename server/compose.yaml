@@ -1,0 +1,45 @@
+# 生产编排：镜像在阿里云 ACR，通过外部 compose_switch 网络交给 traefik 发布
+# traefik 的 entrypoints 是 web(:80) / websecure(:443)，证书解析器是 letsencrypt（alidns DNS-01）
+services:
+  ddns-server:
+    image: registry.cn-beijing.aliyuncs.com/imussa/ddns-server:0.1.0
+    container_name: ddns-server
+    restart: always
+    env_file: .env
+    volumes:
+      - ./data:/app/data
+      # 更新包目录：latest.json + 安装包，发布脚本塞进来，只读挂载
+      - ./updates:/app/updates:ro
+    networks:
+      - compose_switch
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=compose_switch"
+      # TLS 由 entrypoint 统一处理，这里只声明路由和端口
+      - "traefik.http.routers.ddns.rule=Host(`ddns.cloud.imussa.cn`)"
+      - "traefik.http.routers.ddns.entrypoints=websecure"
+      - "traefik.http.services.ddns.loadbalancer.server.port=${HTTP_PORT:-8080}"
+      # 80 跳 443
+      - "traefik.http.routers.ddns-web.rule=Host(`ddns.cloud.imussa.cn`)"
+      - "traefik.http.routers.ddns-web.entrypoints=web"
+      - "traefik.http.routers.ddns-web.middlewares=ddns-https"
+      - "traefik.http.middlewares.ddns-https.redirectscheme.scheme=https"
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request; urllib.request.urlopen('http://127.0.0.1:${HTTP_PORT:-8080}/healthz')
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  compose_switch:
+    external: true

@@ -1,0 +1,41 @@
+[project]
+name = "ddns-server"
+version = "0.1.0"
+description = "DDNS 服务端：订阅 MQTT 上报，更新阿里云域名解析"
+requires-python = ">=3.10"
+dependencies = [
+    "aiomqtt>=2.3.0",
+    "pydantic-settings>=2.7.0",
+    "alibabacloud-alidns20150109>=3.1.0",
+    "alibabacloud-tea-openapi>=0.3.10",
+    "aiohttp>=3.14.5",
+]
+
+[project.scripts]
+ddns-server = "ddns_server.cli:main"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/ddns_server"]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.8", "pyright>=1.1"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.pyright]
+include = ["src", "tests"]
+venvPath = "."
+venv = ".venv"
+

@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+data/
+# 更新包是构建产物，只在部署机上放，不进仓库
+updates/*
+!updates/.gitkeep
+.env
+clients.json
+.ruff_cache/
+.pytest_cache/

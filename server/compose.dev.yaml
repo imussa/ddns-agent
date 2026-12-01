@@ -1,0 +1,24 @@
+# 开发编排：从源码构建，挂载源码，DRY_RUN 默认打开
+services:
+  ddns-server:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ddns-server:dev
+    container_name: ddns-server-dev
+    restart: "no"
+    env_file: .env
+    environment:
+      DRY_RUN: ${DRY_RUN:-true}
+    ports:
+      # 只绑本地，避免开发机把 /ip 暴露到局域网
+      - "127.0.0.1:${HTTP_PORT:-8080}:${HTTP_PORT:-8080}"
+    volumes:
+      - ./data:/app/data
+      # 改完代码重启容器即可生效（项目是 editable 安装）
+      - ./src:/app/src:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
