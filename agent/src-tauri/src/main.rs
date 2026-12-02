@@ -338,6 +338,11 @@ fn main() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     tauri::Builder::default()
+        // 必须是第一个插件：第二次启动时它要在窗口和业务初始化之前就把新进程拦下，
+        // 转去唤醒已经在跑的那个实例，否则会多出一套托盘图标和一条重复的 MQTT 连接
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+            show_main(app);
+        }))
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             get_config,
