@@ -64,3 +64,87 @@ jobs:
         run: |
           msi=$(ls agent/src-tauri/target/release/bundle/msi/*.msi | head -1)
           node scripts/verify-updater-sig.js "$msi" "$msi.sig"
+
+  # GitHub 优先、ECS 兜底的第二跳。安装包落到 ECS 宿主机的 updates 目录，
+  # compose 里是只读挂载，容器下一次请求就能读到，不用重启。
+  deploy-ecs:
+    name: 同步安装包到 ECS
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 没配 ECS_HOST 就整段跳过：这个仓库也能不接 ECS 直接发版
+      - name: 检查部署配置
+        id: cfg
+        env:
+          HOST: ${{ secrets.ECS_HOST }}
+        run: |
+          if [ -z "$HOST" ]; then
+            echo "没配 ECS_HOST，跳过同步到 ECS"
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 下载刚发布的产物
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh release download "${{ github.ref_name }}" --dir dist \
+            --pattern "*.msi" --pattern "*.msi.sig" --pattern "latest.json"
+          ls -l dist
+
+      # 清单里改成 ECS 自己的下载地址，否则客户端从 ECS 拿清单、又跑回 GitHub 下包
+      - name: 清单下载地址改指向 ECS
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          BASE: ${{ secrets.ECS_PUBLIC_BASE || 'https://ddns.cloud.imussa.cn/updates/' }}
+        run: python3 scripts/retarget-latest-json.py dist/latest.json --base "$BASE"
+
+      - name: 配置 SSH
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          KEY: ${{ secrets.ECS_SSH_KEY }}
+          HOST: ${{ secrets.ECS_HOST }}
+          PORT: ${{ secrets.ECS_PORT || '22' }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "$PORT" "$HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: 上传安装包与清单
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          HOST: ${{ secrets.ECS_HOST }}
+          PORT: ${{ secrets.ECS_PORT || '22' }}
+          USER: ${{ secrets.ECS_USER }}
+          DIR: ${{ secrets.ECS_UPDATES_DIR }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            dist/*.msi dist/*.msi.sig dist/latest.json \
+            "$USER@$HOST:$DIR/"
+
+      # 传完立刻回读一次：路径写错、目录没权限、traefik 没挂到，这一步就能看见，
+      # 不然要等客户端点更新失败才知道
+      - name: 回读 ECS 上的清单
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          BASE: ${{ secrets.ECS_PUBLIC_BASE || 'https://ddns.cloud.imussa.cn/updates/' }}
+        run: |
+          url="${BASE%/}/latest.json"
+          curl -fsS --max-time 20 "$url" -o /tmp/ecs-latest.json
+          python3 - "${{ github.ref_name }}" <<'PY'
+          import json, sys
+          expected = sys.argv[1].lstrip("v")
+          data = json.load(open("/tmp/ecs-latest.json", encoding="utf-8"))
+          print("ECS 上的清单版本:", data["version"])
+          if data["version"] != expected:
+              sys.exit(f"ECS 上还是 {data['version']}，期望 {expected}")
+          for name, platform in data["platforms"].items():
+              print(f"  {name}: {platform['url']}")
+          PY

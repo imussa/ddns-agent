@@ -110,6 +110,19 @@ curl https://ddns.cloud.imussa.cn/ip        # 返回你的出口 IP
 
 证书由 traefik 用 alidns DNS-01 自动签发，第一次访问可能要等几秒。`*.cloud.imussa.cn` 已经解析到 ECS，加号域名直接可用。
 
+**安装包目录**：`compose.yaml` 把宿主机的 `./updates` 只读挂到容器的 `/app/updates`。
+发版时 GitHub Actions 直接把 MSI、`.msi.sig`、`latest.json` scp 进来（见 `docs/design.md`
+的发布流程），容器下一次请求就能读到，不用重启。
+
+目录要事先建好，并且部署账号得能写：
+
+```bash
+mkdir -p /opt/ddns/updates   # 路径与 workflow 里的 ECS_UPDATES_DIR 保持一致
+```
+
+清单里的下载地址会改成 `https://ddns.cloud.imussa.cn/updates/…`，所以客户端即使是从
+ECS 拿到清单，也会回 ECS 下安装包。
+
 ## HTTP 端点
 
 对外都挂在 `https://ddns.cloud.imussa.cn` 下：

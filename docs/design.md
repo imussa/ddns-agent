@@ -392,10 +392,22 @@ pnpm tauri build    # 本地打包：只出 MSI，不签名
    `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`；私钥**不进仓库**，丢了就只能让所有人手动重装
 3. `git tag v0.2.1 && git push origin v0.2.1`：workflow 校验 tag 与版本号一致后，
    在 Windows runner 上签名打包，把 MSI、`.msi.sig`、`latest.json` 挂到 Release
-4. 客户端启动 30 秒后自查一次，之后每 24 小时一次；也可以在「关于」页手动查
+4. 同一个 workflow 接着跑 `deploy-ecs`：下载刚发布的产物，把清单里的下载地址改指向
+   ECS（`scripts/retarget-latest-json.py`），再 scp 到 ECS 的 updates 目录。
+   没配 `ECS_HOST` 就整段跳过，仓库不接 ECS 也能发版
+5. 客户端启动 30 秒后自查一次，之后每 24 小时一次；也可以在「关于」页手动查
+
+ECS 上的 `updates/` 是只读挂进容器的，文件落下去下一次请求就能读到，不用重启容器。
 
 客户端默认查 `https://github.com/imussa/ddns-agent/releases/latest/download/latest.json`；
-第二个地址是 ECS 上那套 `/updates/`，GitHub 拉不到时兜底，服务端还有这个能力。
+第二个地址是 ECS 上那套 `/updates/`，GitHub 拉不到时兜底。
+
+> 清单必须跟着换下载地址。直接照搬 GitHub 那份，客户端从 ECS 拿到清单、却照着清单里的
+> url 回 GitHub 下包——GitHub 拉不动的时候兜底就成了摆设。
+
+部署到 ECS 用的 Secrets：`ECS_HOST`、`ECS_USER`、`ECS_SSH_KEY`（部署私钥）、
+`ECS_UPDATES_DIR`（宿主机 updates 目录的绝对路径）；可选 `ECS_PORT`（默认 22）、
+`ECS_PUBLIC_BASE`（默认 `https://ddns.cloud.imussa.cn/updates/`）。
 
 本地想出一个包自己装（不走发布），仍然用 `scripts/release-agent.sh`，它只写
 `server/updates/`、不打 Release。
