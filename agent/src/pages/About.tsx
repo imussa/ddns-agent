@@ -1,8 +1,7 @@
-import { useEffect, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, SectionHeading } from "../components/ui";
-import { api, isTauri, type AppInfo } from "../lib/api";
-import { useUpdate, type UpdateStatus } from "../lib/store";
+import { isTauri } from "../lib/api";
+import { useAppInfo, useUpdate, type UpdateStatus } from "../lib/store";
 import { checkForUpdate, installUpdate } from "../lib/updater";
 
 const tone: Record<UpdateStatus, "muted" | "sky" | "amber" | "rose" | "emerald"> = {
@@ -50,15 +49,7 @@ function Progress({ downloaded, total }: { downloaded: number; total: number | n
 
 export default function About() {
   const update = useUpdate();
-  const [info, setInfo] = useState<AppInfo | null>(null);
-
-  useEffect(() => {
-    if (!isTauri) return;
-    api
-      .appInfo()
-      .then(setInfo)
-      .catch(() => setInfo(null));
-  }, []);
+  const appInfo = useAppInfo();
 
   const busy = update.status === "checking" || update.status === "installing";
 
@@ -120,12 +111,12 @@ export default function About() {
         <SectionHeading title="构建信息" />
         <dl className="divide-y divide-[#131b26]">
           {[
-            { k: "版本", v: info?.version ?? "—", mono: true },
+            { k: "版本", v: appInfo?.version ?? "—", mono: true },
             { k: "运行时", v: "Tauri 2 · Rust", mono: false },
             { k: "界面", v: "React 18 · TypeScript · Vite", mono: false },
             { k: "安装方式", v: "MSI · 当前用户（免管理员）", mono: false },
-            { k: "更新源", v: info?.endpoint || "—", mono: true },
-            { k: "公钥指纹", v: info?.keyFingerprint || "—", mono: true },
+            { k: "更新源", v: appInfo?.endpoint || "—", mono: true },
+            { k: "公钥指纹", v: appInfo?.keyFingerprint || "—", mono: true },
           ].map((row) => (
             <div key={row.k} className="flex items-center justify-between gap-4 py-2">
               <dt className="shrink-0 text-[11.5px] text-[#7d8da1]">{row.k}</dt>

@@ -1,4 +1,5 @@
 import { Info, LayoutDashboard, ScrollText, Settings2, Waypoints } from "lucide-react";
+import { useAppInfo } from "../lib/store";
 
 export type PageKey = "home" | "settings" | "logs" | "about";
 
@@ -16,6 +17,8 @@ export default function Sidebar({
   page: PageKey;
   onChange: (page: PageKey) => void;
 }) {
+  const appInfo = useAppInfo();
+
   return (
     <aside className="flex w-56 shrink-0 flex-col border-r border-[#1a2330] bg-[#0d131c]">
       <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-[#1a2330] px-4">
@@ -24,7 +27,7 @@ export default function Sidebar({
         </div>
         <div className="leading-tight">
           <div className="text-[13px] font-semibold text-[#e6edf3]">DDNS Agent</div>
-          <div className="text-[10px] text-[#5d6b80]">v0.1.0 · 预览版</div>
+          <div className="text-[10px] text-[#5d6b80]">{appInfo ? `v${appInfo.version}` : "v—"}</div>
         </div>
       </div>
 
@@ -50,7 +53,7 @@ export default function Sidebar({
       </nav>
 
       <div className="border-t border-[#1a2330] px-4 py-3 text-[10px] leading-relaxed text-[#4f5d70]">
-        未接入后端
+        MSI · 当前用户安装
         <br />
         Tauri 2 · React 18
       </div>

@@ -4,6 +4,7 @@ import {
   api,
   defaultReporter,
   isTauri,
+  type AppInfo,
   type RegisterAck,
   type ReportResult,
   type ReporterState,
@@ -45,6 +46,7 @@ let status: StatusPayload = { status: "disconnected", detail: "" };
 let reporter: ReporterState = defaultReporter;
 let registerAck: RegisterAck | null = null;
 let lastResult: ReportResult | null = null;
+let appInfo: AppInfo | null = null;
 let update: UpdateState = defaultUpdate;
 let logs: LogLine[] = [];
 
@@ -62,6 +64,7 @@ const readStatus = () => status;
 const readReporter = () => reporter;
 const readRegisterAck = () => registerAck;
 const readLastResult = () => lastResult;
+const readAppInfo = () => appInfo;
 const readLogs = () => logs;
 const readUpdate = () => update;
 
@@ -69,6 +72,8 @@ export const useMqttStatus = () => useSyncExternalStore(subscribe, readStatus);
 export const useReporter = () => useSyncExternalStore(subscribe, readReporter);
 export const useRegisterAck = () => useSyncExternalStore(subscribe, readRegisterAck);
 export const useLastResult = () => useSyncExternalStore(subscribe, readLastResult);
+/** 运行中二进制的真实版本与构建信息，界面上所有版本号都从这里取 */
+export const useAppInfo = () => useSyncExternalStore(subscribe, readAppInfo);
 export const useLogs = () => useSyncExternalStore(subscribe, readLogs);
 export const useUpdate = () => useSyncExternalStore(subscribe, readUpdate);
 
@@ -89,6 +94,11 @@ export function setRegisterAck(next: RegisterAck | null) {
 
 export function setLastResult(next: ReportResult | null) {
   lastResult = next;
+  notify();
+}
+
+export function setAppInfo(next: AppInfo | null) {
+  appInfo = next;
   notify();
 }
 
@@ -139,6 +149,7 @@ export async function initBridge() {
     setStatus(await api.status());
     setReporter(await api.reporterState());
     setLastResult(await api.lastResult());
+    setAppInfo(await api.appInfo());
   } catch {
     /* 状态拉取失败不阻塞界面 */
   }
