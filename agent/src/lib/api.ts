@@ -201,6 +201,9 @@ export const api = {
   reporterStart: () => invoke<void>("reporter_start"),
   reporterStop: () => invoke<void>("reporter_stop"),
   probeOnce: () => invoke<ProbeResult[]>("probe_once"),
+  /** 开机自启当前是否开着（读注册表，不读配置） */
+  autostartGet: () => invoke<boolean>("autostart_get"),
+  autostartSet: (enabled: boolean) => invoke<void>("autostart_set", { enabled }),
   appInfo: () => invoke<AppInfo>("app_info"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),

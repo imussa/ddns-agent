@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod autostart;
 mod config;
 mod logging;
 mod mqtt;
@@ -322,8 +323,17 @@ fn toggle_main(app: &AppHandle) {
     }
 }
 
-fn reconnect_mqtt(app: &AppHandle) {
-    let state = app.state::<AppState>();
+#[tauri::command]
+fn autostart_get() -> Result<bool, String> {
+    autostart::is_enabled()
+}
+
+#[tauri::command]
+fn autostart_set(enabled: bool) -> Result<(), String> {
+    autostart::set_enabled(enabled)
+}
+
+fn reconnect_mqtt(app: &AppHandle) {    let state = app.state::<AppState>();
     let mqtt = state.mqtt.clone();
     let snapshot = state.config.lock().ok().map(|guard| guard.clone());
     drop(state);
@@ -357,11 +367,16 @@ fn main() {
             reporter_start,
             reporter_stop,
             probe_once,
+            autostart_get,
+            autostart_set,
             updater::update_check,
             updater::update_install,
             updater::app_info
         ])
         .setup(|app| {
+            // 开机自启时不弹窗口，直接缩在托盘里
+            let launch_hidden = std::env::args().any(|arg| arg == autostart::AUTOSTART_FLAG);
+
             let show = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
             let reconnect = MenuItem::with_id(app, "reconnect", "重新连接 MQTT", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
@@ -432,6 +447,15 @@ fn main() {
             }
 
             updater::spawn_auto_check(app.handle().clone());
+
+            // 配置里窗口默认不可见，正常启动到这里才显示；开机自启则留在托盘，
+            // 省得开机时先闪一下
+            if !launch_hidden {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            }
 
             Ok(())
         })

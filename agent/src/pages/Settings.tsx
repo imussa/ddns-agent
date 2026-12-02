@@ -37,6 +37,9 @@ export default function Settings() {
   const [testResult, setTestResult] = useState<Hint | null>(null);
   const [busy, setBusy] = useState(false);
   const [probeResults, setProbeResults] = useState<ProbeResult[]>([]);
+  /** null = 还没读到（读注册表是异步的） */
+  const [autostart, setAutostart] = useState<boolean | null>(null);
+  const [autostartError, setAutostartError] = useState<string | null>(null);
 
   const mqtt = useMqttStatus();
   const reporter = useReporter();
@@ -55,7 +58,21 @@ export default function Settings() {
       .getConfig()
       .then(setCfg)
       .catch(() => setNotice({ ok: false, text: "读取配置失败" }));
+    api
+      .autostartGet()
+      .then(setAutostart)
+      .catch(() => setAutostart(false));
   }, []);
+
+  const toggleAutostart = async (enabled: boolean) => {
+    try {
+      await api.autostartSet(enabled);
+      setAutostart(enabled);
+      setAutostartError(null);
+    } catch (err) {
+      setAutostartError(String(err));
+    }
+  };
 
   const patchMqtt = (patch: Partial<AppConfig["mqtt"]>) =>
     setCfg((prev) => ({ ...prev, mqtt: { ...prev.mqtt, ...patch } }));
@@ -342,6 +359,26 @@ export default function Settings() {
               </div>
             ) : null}
           </div>
+        ) : null}
+      </Card>
+
+      <Card className="p-4">
+        <SectionHeading title="启动" hint="写的是当前用户的注册表，不需要管理员" />
+
+        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-[#1e2836] bg-[#0b1119] px-3 py-2">
+          <input
+            type="checkbox"
+            checked={autostart ?? false}
+            disabled={autostart === null}
+            onChange={(event) => void toggleAutostart(event.target.checked)}
+            className="h-3.5 w-3.5 accent-sky-500"
+          />
+          <span className="text-[11.5px] text-[#c7d3e0]">开机时自动启动</span>
+          <span className="text-[10.5px] text-[#5d6b80]">只留在托盘，不弹窗口</span>
+        </label>
+
+        {autostartError ? (
+          <p className="mt-2 text-[10.5px] text-rose-300/80">{autostartError}</p>
         ) : null}
       </Card>
 
