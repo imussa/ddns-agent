@@ -16,5 +16,12 @@ export default defineConfig({
   build: {
     target: "chrome110",
     sourcemap: false,
+    rollupOptions: {
+      // 托盘面板是独立的窗口和页面，主界面那个入口之外再打一份
+      input: {
+        main: "index.html",
+        "tray-panel": "tray-panel.html",
+      },
+    },
   },
 });

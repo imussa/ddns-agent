@@ -1,0 +1,8 @@
+/* 主窗口那套深色背景是铺满整块的，面板得透出来才能露出圆角 */
+body.tray-panel {
+  background: transparent;
+}
+
+body.tray-panel ::-webkit-scrollbar {
+  width: 0;
+}

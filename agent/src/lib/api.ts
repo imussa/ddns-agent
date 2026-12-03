@@ -204,6 +204,10 @@ export const api = {
   /** 开机自启当前是否开着（读注册表，不读配置） */
   autostartGet: () => invoke<boolean>("autostart_get"),
   autostartSet: (enabled: boolean) => invoke<void>("autostart_set", { enabled }),
+  /** 托盘面板：打开主窗口（并在 Rust 侧收起面板） */
+  trayShowMain: () => invoke<void>("tray_show_main"),
+  trayReconnect: () => invoke<void>("tray_reconnect"),
+  trayQuit: () => invoke<void>("tray_quit"),
   appInfo: () => invoke<AppInfo>("app_info"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),

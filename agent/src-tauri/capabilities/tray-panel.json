@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "tray-panel",
+  "description": "托盘面板窗口：读状态、点几个动作",
+  "windows": ["tray-panel"],
+  "permissions": ["core:default"]
+}

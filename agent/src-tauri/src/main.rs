@@ -7,14 +7,14 @@ mod mqtt;
 mod probe;
 mod reporter;
 mod signing;
+mod tray_panel;
 mod updater;
 
 use std::sync::Mutex;
 use std::time::Duration;
 
 use tauri::{
-    menu::{Menu, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButtonState, TrayIconBuilder, TrayIconEvent},
     AppHandle, Manager, State, WindowEvent,
 };
 
@@ -311,16 +311,21 @@ fn show_main(app: &AppHandle) {
     }
 }
 
-fn toggle_main(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window("main") {
-        let visible = window.is_visible().unwrap_or(false);
-        let minimized = window.is_minimized().unwrap_or(false);
-        if visible && !minimized {
-            let _ = window.hide();
-        } else {
-            show_main(app);
-        }
-    }
+// 托盘面板的三个动作：原来在原生菜单里，现在菜单是自绘的，走命令调。
+#[tauri::command]
+fn tray_show_main(app: AppHandle) {
+    show_main(&app);
+    tray_panel::hide(&app);
+}
+
+#[tauri::command]
+fn tray_reconnect(app: AppHandle) {
+    reconnect_mqtt(&app);
+}
+
+#[tauri::command]
+fn tray_quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
@@ -369,6 +374,9 @@ fn main() {
             probe_once,
             autostart_get,
             autostart_set,
+            tray_show_main,
+            tray_reconnect,
+            tray_quit,
             updater::update_check,
             updater::update_install,
             updater::app_info
@@ -377,41 +385,29 @@ fn main() {
             // 开机自启时不弹窗口，直接缩在托盘里
             let launch_hidden = std::env::args().any(|arg| arg == autostart::AUTOSTART_FLAG);
 
-            let show = MenuItem::with_id(app, "show", "显示主界面", true, None::<&str>)?;
-            let reconnect = MenuItem::with_id(app, "reconnect", "重新连接 MQTT", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "退出", true, None::<&str>)?;
-            let sep_a = PredefinedMenuItem::separator(app)?;
-            let sep_b = PredefinedMenuItem::separator(app)?;
-
-            let menu = Menu::with_items(app, &[&show, &sep_a, &reconnect, &sep_b, &quit])?;
-
             let icon = app
                 .default_window_icon()
                 .cloned()
                 .ok_or("bundle 配置里缺少窗口图标")?;
 
+            // 不挂原生菜单：左键右键都弹自绘面板，菜单项挪到面板里
             TrayIconBuilder::with_id("main-tray")
                 .icon(icon)
                 .tooltip("DDNS Agent")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(|app, event| match event.id().as_ref() {
-                    "show" => show_main(app),
-                    "reconnect" => reconnect_mqtt(app),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
-                        button: MouseButton::Left,
                         button_state: MouseButtonState::Up,
+                        rect,
                         ..
                     } = event
                     {
-                        toggle_main(tray.app_handle());
+                        tray_panel::toggle(tray.app_handle(), &rect);
                     }
                 })
                 .build(app)?;
+
+            // 面板窗口提前建好藏着：第一次点时再建，WebView 还在初始化就 show，会先丢焦点
+            tray_panel::prewarm(app.handle());
 
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
