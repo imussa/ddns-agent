@@ -4,6 +4,12 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # 部署这一跳要反复调，不能每次都发一版；手动指定已发布的 tag 只跑同步
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要同步到 ECS 的 tag（如 v0.2.3）"
+        required: true
 
 permissions:
   contents: write
@@ -11,6 +17,7 @@ permissions:
 jobs:
   release:
     name: 构建 MSI 并发布
+    if: github.event_name == 'push'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -69,8 +76,12 @@ jobs:
   # compose 里是只读挂载，容器下一次请求就能读到，不用重启。
   deploy-ecs:
     name: 同步安装包到 ECS
-    needs: release
+    needs: [release]
+    # push 时等构建绿灯；手动触发时 release 被跳过，直接同步已有 tag
+    if: always() && (github.event_name == 'workflow_dispatch' || needs.release.result == 'success')
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
 
@@ -93,7 +104,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           mkdir -p dist
-          gh release download "${{ github.ref_name }}" --dir dist \
+          gh release download "$TAG" --dir dist \
             --pattern "*.msi" --pattern "*.msi.sig" --pattern "latest.json"
           ls -l dist
 
@@ -103,6 +114,18 @@ jobs:
         env:
           BASE: ${{ secrets.ECS_PUBLIC_BASE || 'https://ddns.cloud.imussa.cn/updates/' }}
         run: python3 scripts/retarget-latest-json.py dist/latest.json --base "$BASE"
+
+      # scp 走 SFTP，远程路径不经过 shell，`~` 不会被展开——填了这种路径会传到一个
+      # 字面叫 `~` 的目录里，看着上传成功、其实哪儿都没到。这里直接挡掉。
+      - name: 检查部署路径
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          DIR: ${{ secrets.ECS_UPDATES_DIR }}
+        run: |
+          case "$DIR" in
+            /*) echo "部署目录：$DIR" ;;
+            *) echo "::error::ECS_UPDATES_DIR 必须是绝对路径，当前是 [$DIR]（scp 不展开 ~）"; exit 1 ;;
+          esac
 
       - name: 配置 SSH
         if: steps.cfg.outputs.enabled == 'true'
@@ -129,6 +152,19 @@ jobs:
             dist/*.msi dist/*.msi.sig dist/latest.json \
             "$USER@$HOST:$DIR/"
 
+      # 落到哪个目录、有没有权限写，直接看远端的真实情况
+      - name: 确认远端文件
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          HOST: ${{ secrets.ECS_HOST }}
+          PORT: ${{ secrets.ECS_PORT || '22' }}
+          USER: ${{ secrets.ECS_USER }}
+          DIR: ${{ secrets.ECS_UPDATES_DIR }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$USER@$HOST" "echo \"\$PWD\"; ls -ld '$DIR'; ls -lt '$DIR' | head -5"
+
       # 传完立刻回读一次：路径写错、目录没权限、traefik 没挂到，这一步就能看见，
       # 不然要等客户端点更新失败才知道
       - name: 回读 ECS 上的清单
@@ -138,7 +174,7 @@ jobs:
         run: |
           url="${BASE%/}/latest.json"
           curl -fsS --max-time 20 "$url" -o /tmp/ecs-latest.json
-          python3 - "${{ github.ref_name }}" <<'PY'
+          python3 - "$TAG" <<'PY'
           import json, sys
           expected = sys.argv[1].lstrip("v")
           data = json.load(open("/tmp/ecs-latest.json", encoding="utf-8"))
