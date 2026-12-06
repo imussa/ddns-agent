@@ -1,8 +1,6 @@
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -201,9 +199,6 @@ fn broken_path(base: &Path) -> PathBuf {
     base.join("config.json.bad")
 }
 
-/// 保存串行化：后台上报任务和界面命令都会写配置，同时写同一个临时文件会互相踩。
-static SAVE_LOCK: Mutex<()> = Mutex::new(());
-
 enum LoadError {
     /// 文件不存在，通常是第一次启动
     Missing,
@@ -270,46 +265,9 @@ pub fn load(base: &Path) -> (AppConfig, Vec<String>) {
 }
 
 pub fn save(base: &Path, cfg: &AppConfig) -> std::io::Result<()> {
-    fs::create_dir_all(base)?;
     let text = serde_json::to_string_pretty(cfg)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-
-    let path = config_path(base);
-    let tmp = base.join("config.json.tmp");
-
-    let _guard = SAVE_LOCK.lock().unwrap_or_else(|err| err.into_inner());
-
-    // 先整份写进临时文件：这一步出问题，正式文件还是上一份好的
-    {
-        let mut file = fs::File::create(&tmp)?;
-        file.write_all(text.as_bytes())?;
-        file.sync_all()?;
-    }
-
-    // 上一份留作备份，手工改坏或别处写入中断时还能捞回来
-    if path.exists() {
-        let _ = fs::copy(&path, backup_path(base));
-    }
-
-    // 同目录 rename 是原子替换：读到的一定是完整的旧内容或新内容，
-    // 不会是「写了一半」的空文件
-    rename_with_retry(&tmp, &path)
-}
-
-fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut last = std::io::Error::other("重命名未执行");
-    for attempt in 0..5u64 {
-        match fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(err) => {
-                last = err;
-                // Windows 上杀毒和索引服务会短暂占用刚写好的文件
-                std::thread::sleep(Duration::from_millis(20 * (attempt + 1)));
-            }
-        }
-    }
-    let _ = fs::remove_file(from);
-    Err(last)
+    crate::atomic::write(&config_path(base), &text)
 }
 
 #[cfg(test)]

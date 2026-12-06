@@ -70,4 +70,8 @@ jobs:
         working-directory: agent
       - run: pnpm build
         working-directory: agent
+      # externalBin 里的 frpc 不进仓库，构建前补上，否则 tauri-build 找不到 sidecar
+      - name: 准备 frpc sidecar
+        shell: pwsh
+        run: ./scripts/fetch-frpc.ps1
       - run: cargo test --manifest-path agent/src-tauri/Cargo.toml

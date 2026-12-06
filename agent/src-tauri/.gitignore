@@ -1,2 +1,5 @@
 target/
 gen/
+
+# frpc.exe 由 scripts/fetch-frpc.ps1 下载，十几 MB，不进仓库
+binaries/

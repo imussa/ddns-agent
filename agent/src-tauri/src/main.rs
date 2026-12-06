@@ -1,7 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod atomic;
 mod autostart;
 mod config;
+mod frp;
+mod frpc;
 mod logging;
 mod mqtt;
 mod probe;
@@ -19,6 +22,8 @@ use tauri::{
 };
 
 use crate::config::{AppConfig, MqttConfig};
+use crate::frp::FrpConfig;
+use crate::frpc::{FrpcRunner, FrpcStatus};
 use crate::mqtt::{MqttManager, RegisterAck, ReportResult, Status, StatusPayload};
 use crate::probe::ProbeResult;
 use crate::reporter::{Reporter, ReporterState};
@@ -27,6 +32,8 @@ pub(crate) struct AppState {
     pub(crate) config: Mutex<AppConfig>,
     mqtt: MqttManager,
     reporter: Reporter,
+    frp: Mutex<FrpConfig>,
+    frpc: FrpcRunner,
     /// 启动阶段的告警（配置损坏之类）。窗口还没加载完时 emit 出去没人接，
     /// 界面起来后主动取一次。
     startup_notes: Mutex<Vec<String>>,
@@ -39,6 +46,87 @@ fn startup_notes(state: State<'_, AppState>) -> Vec<String> {
         .lock()
         .map(|guard| guard.clone())
         .unwrap_or_default()
+}
+
+#[tauri::command]
+fn frp_get_config(state: State<'_, AppState>) -> FrpConfig {
+    state
+        .frp
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
+}
+
+/// 启动前能自己挑出来的毛病，交给界面提示，比让人去翻 frpc 报错强。
+#[tauri::command]
+fn frp_problems(config: FrpConfig) -> Vec<String> {
+    frp::problems(&config)
+}
+
+/// 给界面「看一眼生成的配置」用。
+#[tauri::command]
+fn frp_preview_toml(config: FrpConfig) -> String {
+    frp::render(&config)
+}
+
+#[tauri::command]
+fn frp_save_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: FrpConfig,
+) -> Result<(), String> {
+    let dir = app.path().app_config_dir().map_err(|err| err.to_string())?;
+    frp::save(&dir, &config).map_err(|err| err.to_string())?;
+    frp::write_toml(&dir, &config).map_err(|err| err.to_string())?;
+
+    let was_running = state.frpc.is_running();
+    if let Ok(mut guard) = state.frp.lock() {
+        *guard = config.clone();
+    }
+
+    // 正在跑就用新配置重启一次，否则用户改完还得自己去点重启
+    if was_running {
+        start_frpc(&app, state.inner())?;
+        logging::emit(&app, "INFO", "frp 配置已保存，frpc 已按新配置重启");
+    } else {
+        logging::emit(&app, "INFO", "frp 配置已保存");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn frpc_start(app: AppHandle, state: State<'_, AppState>) -> Result<u32, String> {
+    start_frpc(&app, state.inner())
+}
+
+#[tauri::command]
+fn frpc_stop(app: AppHandle, state: State<'_, AppState>) {
+    state.frpc.stop();
+    logging::emit(&app, "INFO", "frpc 已停止");
+}
+
+#[tauri::command]
+fn frpc_status(state: State<'_, AppState>) -> FrpcStatus {
+    state.frpc.poll()
+}
+
+/// 校验 → 写 frpc.toml → 拉起进程。命令和开机自启共用这一条路。
+fn start_frpc(app: &AppHandle, state: &AppState) -> Result<u32, String> {
+    let dir = app.path().app_config_dir().map_err(|err| err.to_string())?;
+    let config = state
+        .frp
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
+
+    let issues = frp::problems(&config);
+    if !issues.is_empty() {
+        return Err(format!("配置还有问题：{}", issues.join("；")));
+    }
+
+    frp::write_toml(&dir, &config).map_err(|err| err.to_string())?;
+    let exe = frpc::exe_path()?;
+    state.frpc.start(app, &exe, &frp::toml_path(&dir))
 }
 
 #[tauri::command]
@@ -354,7 +442,9 @@ fn tray_reconnect(app: AppHandle) {
 }
 
 #[tauri::command]
-fn tray_quit(app: AppHandle) {
+fn tray_quit(app: AppHandle, state: State<'_, AppState>) {
+    // 退出前把 frpc 一并带走，别留个孤儿占着隧道
+    state.frpc.stop();
     app.exit(0);
 }
 
@@ -409,6 +499,13 @@ fn main() {
             tray_reconnect,
             tray_quit,
             startup_notes,
+            frp_get_config,
+            frp_problems,
+            frp_preview_toml,
+            frp_save_config,
+            frpc_start,
+            frpc_stop,
+            frpc_status,
             updater::update_check,
             updater::update_install,
             updater::app_info
@@ -443,14 +540,20 @@ fn main() {
 
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let (cfg, notes) = crate::config::load(&dir);
+            let (cfg, mut notes) = crate::config::load(&dir);
+            let (frp_cfg, frp_notes) = frp::load(&dir);
+            notes.extend(frp_notes);
+
             let auto_connect = cfg.auto_connect && cfg.mqtt.is_ready();
             let auto_report = cfg.auto_report;
+            let frp_auto_start = frp_cfg.auto_start;
 
             app.manage(AppState {
                 config: Mutex::new(cfg.clone()),
                 mqtt: MqttManager::default(),
                 reporter: Reporter::default(),
+                frp: Mutex::new(frp_cfg),
+                frpc: FrpcRunner::default(),
                 startup_notes: Mutex::new(notes.clone()),
             });
 
@@ -479,6 +582,18 @@ fn main() {
             }
 
             updater::spawn_auto_check(app.handle().clone());
+
+            if frp_auto_start {
+                let handle = app.handle().clone();
+                std::thread::spawn(move || {
+                    // 缓一拍再拉：frpc 的输出直接进日志面板，比窗口早出来就没处看
+                    std::thread::sleep(Duration::from_millis(1500));
+                    let state = handle.state::<AppState>();
+                    if let Err(err) = start_frpc(&handle, state.inner()) {
+                        logging::emit(&handle, "WARN", format!("自动启动 frpc 失败：{err}"));
+                    }
+                });
+            }
 
             // 配置里窗口默认不可见，正常启动到这里才显示；开机自启则留在托盘，
             // 省得开机时先闪一下

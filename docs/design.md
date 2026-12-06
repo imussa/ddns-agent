@@ -200,6 +200,8 @@ ddns-agent (Tauri 2)
    ├─ probe     IP 源 provider 链 + 交叉校验
    ├─ reporter  变更检测、seq 管理、本地状态落盘
    ├─ mqtt      rumqttc，WSS/443，重连退避，LWT
+   ├─ frp       隧道配置 → 渲染 frpc.toml
+   ├─ frpc      frpc 子进程（job object 绑定）
    └─ updater   检查 /updates/latest.json
 ```
 
@@ -229,9 +231,10 @@ on start:
 
 ### 5.3 界面
 
-四个页面，不做多余的：
+五个页面，不做多余的：
 
 - **主页**：当前出口 IP（及各源结果）、目标记录（注册后显示的完整域名）、最后上报时间、下次检查倒计时、MQTT 连接状态、服务端注册状态、服务端回执、最近事件
+- **隧道**：frpc 启停与状态，frps 地址/端口/协议/令牌，隧道列表（名称、类型、本机端口、远程端口或域名），可打开生成的 `frpc.toml` 对照
 - **设置**：按职责分三块
   - **MQTT 连接**：host / port / transport / path / 账号 / 密码，配「测试连接」——用带后缀的临时 client id 连一次就断，只回答「网络通不通、账号对不对」，不碰正在跑的连接
   - **客户端与记录**：客户端名称、访问密码、记录前缀，配「注册」——验证统一密码并取回二级域名和 IP 源；结果连同同名警告、上次上报一起显示
@@ -242,6 +245,28 @@ on start:
 托盘：点图标（左右键都行）弹出无边框面板——连接状态、目标记录、上次上报，加「打开主界面 / 重连 / 退出」。
 面板是独立 WebView（`tray-panel.html`），贴着图标右下角弹出、失焦自动收起，不用系统原生菜单。
 关闭窗口默认最小化到托盘。
+
+### 5.4 frp 内网穿透
+
+不自己实现 frp 协议：yamux 多路复用、TLS、KCP/QUIC 这些重写既做不到兼容，也没必要。
+客户端把官方 `frpc.exe` 当 sidecar 打包，只补 frpc 本身没有的三件事。
+
+- **配置由页面生成**：隧道存 `frp.json`，保存时渲染成 `frpc.toml`。手写模板而不是走序列化库，
+  字段顺序和注释由代码定死，用户打开文件就能对照 frp 文档改。
+- **进程随应用起停**：frpc 以子进程运行，`CREATE_NO_WINDOW` 拉起（否则每次启动闪一下黑框），
+  stdout/stderr 逐行转进日志面板。启动前先做一遍静态校验（地址、端口、重名、缺字段），
+  把能自己发现的问题挡在前面，而不是让用户去读 frpc 的报错。
+- **不留孤儿进程**：`frpc.exe` 绑进一个 `KILL_ON_JOB_CLOSE` 的 job object。应用哪怕被任务管理器
+  强杀，系统关掉 job 句柄时也会连带杀掉 frpc——否则下次启动会有两个 frpc 抢同一个 proxy 名，
+  一个连上、一个报冲突。正常退出路径上再显式 kill 一次。
+
+几个已知代价：
+
+- `frpc.exe` 约 17 MB，MSI 从 2.9 MB 涨到 10 MB 上下。二进制不进仓库，`scripts/fetch-frpc.ps1`
+  按固定版本 + sha256 下载，CI 和本地都跑它。
+- Windows Defender 把 frpc 报成 `PUA:Win32/FRProxy`。这是 frp 的老问题，不是某个版本的误报；
+  要把安装目录加进「病毒和威胁防护 → 排除项」，否则 frpc 会被拦下不执行。
+- 改完配置目前是重启 frpc（会断一下）。frpc 支持 `reload` 热重载，等隧道用稳了再说。
 
 ## 6. 服务端
 
@@ -366,6 +391,13 @@ EMQX 上线前必须做：改掉 18083 控制台默认口令、关掉 1883 明�
 不再需要 `clients.json`。
 
 > 当前实现：`%APPDATA%\com.shazh.ddnsagent\config.json`，密码以明文存放。DPAPI 加密（D4）尚未实现，属于独立的下一步。
+
+配置写入是原子的：先整份写 `config.json.tmp` 并 sync，再 rename 覆盖，上一份留成 `.bak`。
+解析失败时坏文件改名为 `.bad` 留证，能读 `.bak` 就恢复——否则一次写一半的断电就会静默清空
+用户的 `clientId` 和密码，而界面上只表现为「怎么要重新填」。
+
+隧道配置单独存 `frp.json`（同目录，结构见 5.4），跟 DDNS 的 `config.json` 分开：两件事，
+混在一起以后哪块出问题都难定位。`frpc.toml` 由它渲染产生，不手改。
 
 > IP 源默认 `https://ipv4.icanhazip.com` 与 `https://v4.ident.me`。两者都强制走 IPv4——
 > 实测国内网络下 `api.ipify.org` 会被重置，`api.ip.sb` 会返回 IPv6，都不能直接用。

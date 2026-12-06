@@ -24,6 +24,14 @@ tauri-plugin-updater = "2"
 # 开机自启：Windows 下就是写一个 HKCU\...\Run 字符串，不值得为它引一个 Tauri 插件
 auto-launch = "0.5"
 
+# 把 frpc 绑到 job object，应用被强杀时子进程跟着结束，不留孤儿占着隧道
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
 [profile.release]
 codegen-units = 1
 lto = true

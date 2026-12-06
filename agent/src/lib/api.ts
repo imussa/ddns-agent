@@ -107,6 +107,44 @@ export interface ReportResult {
   at: number;
 }
 
+/** 隧道配置存在 frp.json，跟 DDNS 的 config.json 分开 */
+export interface FrpServer {
+  addr: string;
+  port: number;
+  /** tcp | kcp | quic | websocket */
+  protocol: string;
+  token: string;
+  tls: boolean;
+}
+
+export interface FrpTunnel {
+  /** frps 用它区分隧道，必须唯一 */
+  name: string;
+  /** tcp | udp | http | https */
+  kind: string;
+  localIp: string;
+  localPort: number;
+  /** tcp / udp 用 */
+  remotePort: number;
+  /** http / https 用 */
+  customDomains: string[];
+  enabled: boolean;
+}
+
+export interface FrpConfig {
+  autoStart: boolean;
+  server: FrpServer;
+  tunnels: FrpTunnel[];
+}
+
+export interface FrpcStatus {
+  running: boolean;
+  pid: number | null;
+  /** 上一次退出的退出码 */
+  lastExit: number | null;
+  lastExitAt: number | null;
+}
+
 /** 服务端 latest.json 里声明的版本 */
 export interface UpdateInfo {
   version: string;
@@ -155,6 +193,12 @@ export const defaultConfig: AppConfig = {
     { name: "ident.me", url: "https://v4.ident.me", enabled: false },
   ],
   target: { rr: "" },
+};
+
+export const defaultFrp: FrpConfig = {
+  autoStart: false,
+  server: { addr: "", port: 7000, protocol: "tcp", token: "", tls: true },
+  tunnels: [],
 };
 
 export const defaultReporter: ReporterState = {
@@ -209,6 +253,15 @@ export const api = {
   trayReconnect: () => invoke<void>("tray_reconnect"),
   trayQuit: () => invoke<void>("tray_quit"),
   appInfo: () => invoke<AppInfo>("app_info"),
+  frpGetConfig: () => invoke<FrpConfig>("frp_get_config"),
+  frpSaveConfig: (config: FrpConfig) => invoke<void>("frp_save_config", { config }),
+  /** 启动前能自己发现的问题，比如隧道重名、端口没填 */
+  frpProblems: (config: FrpConfig) => invoke<string[]>("frp_problems", { config }),
+  /** 「看一眼生成的配置」，方便对照 frp 文档排查 */
+  frpPreviewToml: (config: FrpConfig) => invoke<string>("frp_preview_toml", { config }),
+  frpcStart: () => invoke<number>("frpc_start"),
+  frpcStop: () => invoke<void>("frpc_stop"),
+  frpcStatus: () => invoke<FrpcStatus>("frpc_status"),
   /** 启动阶段的告警（配置损坏、从备份恢复之类），界面起来后取一次 */
   startupNotes: () => invoke<string[]>("startup_notes"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),

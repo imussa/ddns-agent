@@ -3,6 +3,7 @@ import { Download } from "lucide-react";
 import Sidebar, { type PageKey } from "./components/Sidebar";
 import WindowControls from "./components/WindowControls";
 import Home from "./pages/Home";
+import Tunnels from "./pages/Tunnels";
 import Settings from "./pages/Settings";
 import Logs from "./pages/Logs";
 import About from "./pages/About";
@@ -10,6 +11,7 @@ import { initBridge, useMqttStatus, useUpdate } from "./lib/store";
 
 const meta: Record<PageKey, { title: string; desc: string }> = {
   home: { title: "概览", desc: "出口 IP 与域名解析的当前状态" },
+  tunnels: { title: "隧道", desc: "frp 内网穿透，配好点启动就行" },
   settings: { title: "设置", desc: "连接、目标记录与采集策略" },
   logs: { title: "日志", desc: "运行事件与错误记录" },
   about: { title: "关于", desc: "版本信息与更新" },
@@ -18,7 +20,9 @@ const meta: Record<PageKey, { title: string; desc: string }> = {
 // 便于开发时直接打开指定页面：?page=settings
 function initialPage(): PageKey {
   const page = new URLSearchParams(window.location.search).get("page");
-  return page === "settings" || page === "logs" || page === "about" ? page : "home";
+  return page === "tunnels" || page === "settings" || page === "logs" || page === "about"
+    ? page
+    : "home";
 }
 
 const chipView = {
@@ -85,6 +89,7 @@ export default function App() {
             ) : null}
 
             {page === "home" && <Home />}
+            {page === "tunnels" && <Tunnels />}
             {page === "settings" && <Settings />}
             {page === "logs" && <Logs />}
             {page === "about" && <About />}

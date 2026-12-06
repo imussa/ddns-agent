@@ -46,6 +46,11 @@ jobs:
             throw "tag 是 $tag，tauri.conf.json 里是 $version，先改成一致再发"
           }
 
+      # externalBin 里的 frpc 不进仓库，打包前按固定版本和哈希拉一次
+      - name: 准备 frpc sidecar
+        shell: pwsh
+        run: ./scripts/fetch-frpc.ps1
+
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

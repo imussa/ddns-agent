@@ -1,10 +1,11 @@
-import { Info, LayoutDashboard, ScrollText, Settings2, Waypoints } from "lucide-react";
+import { Info, LayoutDashboard, Network, ScrollText, Settings2, Waypoints } from "lucide-react";
 import { useAppInfo } from "../lib/store";
 
-export type PageKey = "home" | "settings" | "logs" | "about";
+export type PageKey = "home" | "tunnels" | "settings" | "logs" | "about";
 
 const items: { key: PageKey; label: string; icon: typeof LayoutDashboard }[] = [
   { key: "home", label: "概览", icon: LayoutDashboard },
+  { key: "tunnels", label: "隧道", icon: Network },
   { key: "settings", label: "设置", icon: Settings2 },
   { key: "logs", label: "日志", icon: ScrollText },
   { key: "about", label: "关于", icon: Info },
