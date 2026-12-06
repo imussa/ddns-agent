@@ -208,7 +208,11 @@ async fn run_loop(
 
     if merge_ip_source(&mut cfg, &ack.ip_source) {
         save_and_sync(&app, &cfg);
-        logging::emit(&app, "INFO", format!("已加入服务端 IP 源 {}", ack.ip_source));
+        logging::emit(
+            &app,
+            "INFO",
+            format!("已加入服务端 IP 源 {}", ack.ip_source),
+        );
     }
 
     let sources: Vec<IpSource> = cfg
@@ -362,7 +366,10 @@ async fn ensure_registered(
         })
         .to_string();
 
-        if let Err(err) = mqtt.publish(app, &plan.register_topic, &body, 1, false).await {
+        if let Err(err) = mqtt
+            .publish(app, &plan.register_topic, &body, 1, false)
+            .await
+        {
             logging::emit(app, "WARN", format!("注册发送失败：{err}，3 秒后重试"));
             tokio::time::sleep(Duration::from_secs(3)).await;
             continue;
@@ -465,7 +472,11 @@ fn decide(probes: &[ProbeResult], source_count: usize) -> Result<(String, String
     let required = source_count.min(2);
 
     if ok.len() < required {
-        return Err(format!("可用 IP 源不足（{} / 需要 {}）", ok.len(), required));
+        return Err(format!(
+            "可用 IP 源不足（{} / 需要 {}）",
+            ok.len(),
+            required
+        ));
     }
 
     let mut distinct: HashSet<String> = HashSet::new();

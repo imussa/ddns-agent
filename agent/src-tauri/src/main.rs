@@ -27,11 +27,27 @@ pub(crate) struct AppState {
     pub(crate) config: Mutex<AppConfig>,
     mqtt: MqttManager,
     reporter: Reporter,
+    /// 启动阶段的告警（配置损坏之类）。窗口还没加载完时 emit 出去没人接，
+    /// 界面起来后主动取一次。
+    startup_notes: Mutex<Vec<String>>,
+}
+
+#[tauri::command]
+fn startup_notes(state: State<'_, AppState>) -> Vec<String> {
+    state
+        .startup_notes
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
 fn get_config(state: State<'_, AppState>) -> AppConfig {
-    state.config.lock().map(|guard| guard.clone()).unwrap_or_default()
+    state
+        .config
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -80,7 +96,11 @@ fn mqtt_status(state: State<'_, AppState>) -> StatusPayload {
 }
 
 #[tauri::command]
-fn mqtt_connect(app: AppHandle, state: State<'_, AppState>, config: AppConfig) -> Result<(), String> {
+fn mqtt_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: AppConfig,
+) -> Result<(), String> {
     // 连接用表单里的值，先落到内存；点「保存」才写文件。这样改完地址可以先试连。
     if let Ok(mut guard) = state.config.lock() {
         *guard = config.clone();
@@ -105,7 +125,10 @@ async fn register_now(
     }
 
     let changed = {
-        let guard = state.config.lock().map_err(|_| "配置锁定失败".to_string())?;
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| "配置锁定失败".to_string())?;
         guard.client_id != config.client_id
             || guard.mqtt.host != config.mqtt.host
             || guard.mqtt.port != config.mqtt.port
@@ -250,7 +273,11 @@ async fn reporter_start(app: AppHandle, state: State<'_, AppState>) -> Result<()
 
 #[tauri::command]
 fn reporter_stop(app: AppHandle, state: State<'_, AppState>) {
-    let mut cfg = state.config.lock().map(|guard| guard.clone()).unwrap_or_default();
+    let mut cfg = state
+        .config
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_default();
     cfg.auto_report = false;
 
     if let Ok(dir) = app.path().app_config_dir() {
@@ -267,7 +294,10 @@ fn reporter_stop(app: AppHandle, state: State<'_, AppState>) {
 #[tauri::command]
 async fn probe_once(state: State<'_, AppState>) -> Result<Vec<ProbeResult>, String> {
     let sources = {
-        let guard = state.config.lock().map_err(|_| "配置锁定失败".to_string())?;
+        let guard = state
+            .config
+            .lock()
+            .map_err(|_| "配置锁定失败".to_string())?;
         guard
             .ip_sources
             .iter()
@@ -338,7 +368,8 @@ fn autostart_set(enabled: bool) -> Result<(), String> {
     autostart::set_enabled(enabled)
 }
 
-fn reconnect_mqtt(app: &AppHandle) {    let state = app.state::<AppState>();
+fn reconnect_mqtt(app: &AppHandle) {
+    let state = app.state::<AppState>();
     let mqtt = state.mqtt.clone();
     let snapshot = state.config.lock().ok().map(|guard| guard.clone());
     drop(state);
@@ -377,6 +408,7 @@ fn main() {
             tray_show_main,
             tray_reconnect,
             tray_quit,
+            startup_notes,
             updater::update_check,
             updater::update_install,
             updater::app_info
@@ -411,7 +443,7 @@ fn main() {
 
             let dir = app.path().app_config_dir()?;
             std::fs::create_dir_all(&dir)?;
-            let cfg = crate::config::load(&dir);
+            let (cfg, notes) = crate::config::load(&dir);
             let auto_connect = cfg.auto_connect && cfg.mqtt.is_ready();
             let auto_report = cfg.auto_report;
 
@@ -419,9 +451,13 @@ fn main() {
                 config: Mutex::new(cfg.clone()),
                 mqtt: MqttManager::default(),
                 reporter: Reporter::default(),
+                startup_notes: Mutex::new(notes.clone()),
             });
 
             logging::emit(app.handle(), "INFO", "应用启动");
+            for note in &notes {
+                logging::emit(app.handle(), "WARN", note);
+            }
             logging::emit(
                 app.handle(),
                 "INFO",

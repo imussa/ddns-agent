@@ -1,6 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::sync::Mutex;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -191,35 +193,123 @@ fn config_path(base: &Path) -> PathBuf {
     base.join("config.json")
 }
 
-pub fn load(base: &Path) -> AppConfig {
+fn backup_path(base: &Path) -> PathBuf {
+    base.join("config.json.bak")
+}
+
+fn broken_path(base: &Path) -> PathBuf {
+    base.join("config.json.bad")
+}
+
+/// 保存串行化：后台上报任务和界面命令都会写配置，同时写同一个临时文件会互相踩。
+static SAVE_LOCK: Mutex<()> = Mutex::new(());
+
+enum LoadError {
+    /// 文件不存在，通常是第一次启动
+    Missing,
+    Broken(String),
+}
+
+fn read_config(path: &Path) -> Result<AppConfig, LoadError> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Err(LoadError::Missing),
+        Err(err) => return Err(LoadError::Broken(err.to_string())),
+    };
+    // 别的工具写出来的文件可能带 BOM，serde_json 不认
+    let text = String::from_utf8_lossy(&bytes);
+    let text = text.trim_start_matches('\u{feff}');
+    serde_json::from_str(text).map_err(|err| LoadError::Broken(err.to_string()))
+}
+
+/// 加载配置。第二个返回值是需要在界面上告诉用户的事
+/// （配置损坏、从备份恢复之类），正常情况下为空。
+pub fn load(base: &Path) -> (AppConfig, Vec<String>) {
+    let mut notes = Vec::new();
     let path = config_path(base);
-    let mut cfg = match fs::read(&path) {
-        Ok(bytes) => {
-            // 别的工具写出来的文件可能带 BOM，serde_json 不认
-            let text = String::from_utf8_lossy(&bytes);
-            let text = text.trim_start_matches('\u{feff}');
-            serde_json::from_str(text).unwrap_or_else(|err| {
-                eprintln!("配置文件解析失败，使用默认值: {err}");
-                AppConfig::default()
-            })
+
+    let mut cfg = match read_config(&path) {
+        Ok(cfg) => cfg,
+        Err(LoadError::Missing) => AppConfig::default(),
+        Err(LoadError::Broken(err)) => {
+            // 坏文件挪走而不是直接覆盖：用户还能拿去排查，也免得下次启动再撞一次
+            let broken = broken_path(base);
+            let _ = fs::remove_file(&broken);
+            if fs::rename(&path, &broken).is_ok() {
+                notes.push(format!(
+                    "配置文件无法解析（{err}），已改名为 {}",
+                    broken.display()
+                ));
+            } else {
+                notes.push(format!("配置文件无法解析（{err}），已跳过"));
+            }
+
+            match read_config(&backup_path(base)) {
+                Ok(cfg) => {
+                    notes.push("已从上次的备份恢复配置".to_string());
+                    cfg
+                }
+                Err(_) => {
+                    notes.push("备份也不可用，已回到默认配置".to_string());
+                    AppConfig::default()
+                }
+            }
         }
-        Err(_) => AppConfig::default(),
     };
 
     // instance_id 要跨重启稳定，否则每次启动都会把自己当成「另一台机器」
     if cfg.instance_id.trim().is_empty() {
         cfg.instance_id = new_instance_id();
         let _ = save(base, &cfg);
+    } else if !notes.is_empty() {
+        // 刚从备份或默认值爬起来，立刻把正式文件重建回去
+        let _ = save(base, &cfg);
     }
 
-    cfg
+    (cfg, notes)
 }
 
 pub fn save(base: &Path, cfg: &AppConfig) -> std::io::Result<()> {
     fs::create_dir_all(base)?;
     let text = serde_json::to_string_pretty(cfg)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    fs::write(config_path(base), text)
+
+    let path = config_path(base);
+    let tmp = base.join("config.json.tmp");
+
+    let _guard = SAVE_LOCK.lock().unwrap_or_else(|err| err.into_inner());
+
+    // 先整份写进临时文件：这一步出问题，正式文件还是上一份好的
+    {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(text.as_bytes())?;
+        file.sync_all()?;
+    }
+
+    // 上一份留作备份，手工改坏或别处写入中断时还能捞回来
+    if path.exists() {
+        let _ = fs::copy(&path, backup_path(base));
+    }
+
+    // 同目录 rename 是原子替换：读到的一定是完整的旧内容或新内容，
+    // 不会是「写了一半」的空文件
+    rename_with_retry(&tmp, &path)
+}
+
+fn rename_with_retry(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut last = std::io::Error::other("重命名未执行");
+    for attempt in 0..5u64 {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                last = err;
+                // Windows 上杀毒和索引服务会短暂占用刚写好的文件
+                std::thread::sleep(Duration::from_millis(20 * (attempt + 1)));
+            }
+        }
+    }
+    let _ = fs::remove_file(from);
+    Err(last)
 }
 
 #[cfg(test)]
@@ -248,5 +338,62 @@ mod tests {
     fn 默认不启用国外源() {
         let cfg = AppConfig::default();
         assert!(cfg.ip_sources.iter().all(|source| !source.enabled));
+    }
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("ddns-cfg-{tag}-{}", new_instance_id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn 保存后能原样读回来() {
+        let dir = temp_dir("roundtrip");
+        let cfg = AppConfig {
+            client_id: "office-gw".into(),
+            target: Target {
+                rr: "gw.office".into(),
+            },
+            ..AppConfig::default()
+        };
+        save(&dir, &cfg).unwrap();
+
+        let (loaded, notes) = load(&dir);
+        assert_eq!(loaded.client_id, "office-gw");
+        assert_eq!(loaded.target.rr, "gw.office");
+        assert!(notes.is_empty());
+        // 临时文件不该留在目录里
+        assert!(!dir.join("config.json.tmp").exists());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn 配置损坏时从备份恢复并留下现场() {
+        let dir = temp_dir("broken");
+        let first = AppConfig {
+            client_id: "first".into(),
+            ..AppConfig::default()
+        };
+        save(&dir, &first).unwrap();
+        // 第二次保存才会把上一份留成 .bak
+        let second = AppConfig {
+            client_id: "second".into(),
+            ..AppConfig::default()
+        };
+        save(&dir, &second).unwrap();
+
+        fs::write(dir.join("config.json"), "{ 这不是 json").unwrap();
+
+        let (loaded, notes) = load(&dir);
+        assert_eq!(loaded.client_id, "first");
+        assert!(notes.iter().any(|note| note.contains("备份")));
+        assert!(dir.join("config.json.bad").exists());
+
+        // 正式文件已重建，再启动一次不会再走到损坏分支
+        let (again, notes) = load(&dir);
+        assert_eq!(again.client_id, "first");
+        assert!(notes.is_empty());
+        fs::remove_dir_all(&dir).unwrap();
     }
 }

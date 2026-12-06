@@ -209,6 +209,8 @@ export const api = {
   trayReconnect: () => invoke<void>("tray_reconnect"),
   trayQuit: () => invoke<void>("tray_quit"),
   appInfo: () => invoke<AppInfo>("app_info"),
+  /** 启动阶段的告警（配置损坏、从备份恢复之类），界面起来后取一次 */
+  startupNotes: () => invoke<string[]>("startup_notes"),
   updateCheck: () => invoke<UpdateInfo | null>("update_check"),
   updateInstall: () => invoke<void>("update_install"),
 };

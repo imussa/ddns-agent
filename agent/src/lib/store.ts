@@ -150,6 +150,10 @@ export async function initBridge() {
     setReporter(await api.reporterState());
     setLastResult(await api.lastResult());
     setAppInfo(await api.appInfo());
+    // 启动那一刻窗口还没加载完，那时的日志没人接，这里补回来
+    for (const msg of await api.startupNotes()) {
+      addLog({ ts: Date.now(), level: "WARN", msg });
+    }
   } catch {
     /* 状态拉取失败不阻塞界面 */
   }
