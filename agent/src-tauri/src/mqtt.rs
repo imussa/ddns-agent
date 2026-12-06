@@ -241,7 +241,10 @@ impl MqttManager {
         retain: bool,
     ) -> Result<(), String> {
         let client = {
-            let inner = self.inner.lock().map_err(|_| "内部状态锁定失败".to_string())?;
+            let inner = self
+                .inner
+                .lock()
+                .map_err(|_| "内部状态锁定失败".to_string())?;
             inner.client.clone()
         };
         let client = client.ok_or_else(|| "MQTT 未连接".to_string())?;
@@ -304,7 +307,12 @@ fn handle_publish(
     }
 }
 
-fn set_status(inner: &Arc<Mutex<Inner>>, app: &AppHandle, status: Status, detail: impl Into<String>) {
+fn set_status(
+    inner: &Arc<Mutex<Inner>>,
+    app: &AppHandle,
+    status: Status,
+    detail: impl Into<String>,
+) {
     let payload = StatusPayload {
         status,
         detail: detail.into(),
@@ -342,7 +350,7 @@ pub async fn test_connection(cfg: &MqttConfig, client_id: &str) -> Result<(), St
 }
 
 fn describe_connection_error(err: &rumqttc::ConnectionError) -> String {
-    use rumqttc::{ConnectionError, ConnectReturnCode};
+    use rumqttc::{ConnectReturnCode, ConnectionError};
 
     match err {
         ConnectionError::Io(io) => format!("网络错误：{io}"),

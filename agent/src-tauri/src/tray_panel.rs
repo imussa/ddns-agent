@@ -82,8 +82,7 @@ fn build(app: &AppHandle) -> tauri::Result<WebviewWindow> {
             HAS_FOCUS.store(true, Ordering::Release);
         }
         tauri::WindowEvent::Focused(false)
-            if handle.is_visible().unwrap_or(false)
-                && HAS_FOCUS.swap(false, Ordering::AcqRel) =>
+            if handle.is_visible().unwrap_or(false) && HAS_FOCUS.swap(false, Ordering::AcqRel) =>
         {
             // 刚显示出来那一下，WebView 初始化、窗口激活会有几次焦点来回，
             // 等一小会儿再确认：焦点回来了就不算「用户点走了」。

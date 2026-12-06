@@ -85,7 +85,8 @@ pub async fn probe(client: &reqwest::Client, source: &IpSource) -> ProbeResult {
     }
 }
 
-async fn probe_once(client: &reqwest::Client, source: &IpSource) -> ProbeResult {    let started = Instant::now();
+async fn probe_once(client: &reqwest::Client, source: &IpSource) -> ProbeResult {
+    let started = Instant::now();
     let base = ProbeResult {
         name: source.name.clone(),
         url: source.url.clone(),
@@ -131,17 +132,27 @@ async fn probe_once(client: &reqwest::Client, source: &IpSource) -> ProbeResult 
 }
 
 #[cfg(test)]
-mod tests {    use super::*;
+mod tests {
+    use super::*;
 
     #[test]
     fn 解析纯文本() {
-        assert_eq!(extract_public_ipv4("112.65.43.201"), Some("112.65.43.201".into()));
-        assert_eq!(extract_public_ipv4("112.65.43.201\n"), Some("112.65.43.201".into()));
+        assert_eq!(
+            extract_public_ipv4("112.65.43.201"),
+            Some("112.65.43.201".into())
+        );
+        assert_eq!(
+            extract_public_ipv4("112.65.43.201\n"),
+            Some("112.65.43.201".into())
+        );
     }
 
     #[test]
     fn 解析带前缀() {
-        assert_eq!(extract_public_ipv4("ip=112.65.43.201"), Some("112.65.43.201".into()));
+        assert_eq!(
+            extract_public_ipv4("ip=112.65.43.201"),
+            Some("112.65.43.201".into())
+        );
         assert_eq!(
             extract_public_ipv4(r#"{"ip":"112.65.43.201"}"#),
             Some("112.65.43.201".into())

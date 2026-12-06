@@ -38,10 +38,7 @@ mod tests {
     #[test]
     fn 签名稳定() {
         let message = canonical(1, "c1", "example.com", "office", "1.2.3.4", 1700000000, 7);
-        assert_eq!(
-            message,
-            "1|c1|example.com|office|1.2.3.4|1700000000|7"
-        );
+        assert_eq!(message, "1|c1|example.com|office|1.2.3.4|1700000000|7");
         // 同一输入必须得到同一结果，长度固定 64
         let a = sign("secret", &message);
         let b = sign("secret", &message);
