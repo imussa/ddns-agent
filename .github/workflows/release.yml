@@ -174,6 +174,34 @@ jobs:
             -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
             "$USER@$HOST" "echo \"\$PWD\"; ls -ld '$DIR'; ls -lt '$DIR' | head -5"
 
+      # 传完再清旧包：先传后删，中途哪步挂了，旧的还在，客户端不至于没东西可回退
+      - name: 清理旧安装包
+        if: steps.cfg.outputs.enabled == 'true'
+        env:
+          HOST: ${{ secrets.ECS_HOST }}
+          PORT: ${{ secrets.ECS_PORT || '22' }}
+          USER: ${{ secrets.ECS_USER }}
+          DIR: ${{ secrets.ECS_UPDATES_DIR }}
+          VERSION: ${{ inputs.tag || github.ref_name }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "$PORT" \
+            -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes \
+            "$USER@$HOST" bash -s -- "$DIR" "${VERSION#v}" <<'REMOTE'
+          set -eu
+          dir="$1"
+          version="$2"
+          cd "$dir"
+          for f in *.msi *.msi.sig; do
+            [ -e "$f" ] || continue
+            case "$f" in
+              *"$version"*) ;;
+              *) rm -f "$f" && echo "删除 $f" ;;
+            esac
+          done
+          echo "--- 现在目录里 ---"
+          ls -lt | head -5
+          REMOTE
+
       # 传完立刻回读一次：路径写错、目录没权限、traefik 没挂到，这一步就能看见，
       # 不然要等客户端点更新失败才知道
       - name: 回读 ECS 上的清单
