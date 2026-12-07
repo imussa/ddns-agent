@@ -20,6 +20,13 @@ export interface IpSource {
   enabled: boolean;
 }
 
+/** 更新源：latest.json 的地址，列表顺序就是尝试顺序 */
+export interface UpdateSource {
+  name: string;
+  url: string;
+  enabled: boolean;
+}
+
 /** 客户端只填记录前缀，二级域名由服务端注册时下发 */
 export interface Target {
   rr: string;
@@ -41,6 +48,7 @@ export interface AppConfig {
   checkIntervalSecs: number;
   heartbeatSecs: number;
   ipSources: IpSource[];
+  updateSources: UpdateSource[];
   target: Target;
 }
 
@@ -191,6 +199,18 @@ export const defaultConfig: AppConfig = {
   ipSources: [
     { name: "icanhazip", url: "https://ipv4.icanhazip.com", enabled: false },
     { name: "ident.me", url: "https://v4.ident.me", enabled: false },
+  ],
+  updateSources: [
+    {
+      name: "GitHub",
+      url: "https://github.com/imussa/ddns-agent/releases/latest/download/latest.json",
+      enabled: true,
+    },
+    {
+      name: "ECS",
+      url: "https://ddns.cloud.imussa.cn/updates/latest.json",
+      enabled: true,
+    },
   ],
   target: { rr: "" },
 };

@@ -26,6 +26,8 @@ pub struct AppConfig {
     pub check_interval_secs: u64,
     pub heartbeat_secs: u64,
     pub ip_sources: Vec<IpSource>,
+    /// 更新源，列表顺序就是尝试顺序。全关掉就回落到 tauri.conf.json 里的内置值。
+    pub update_sources: Vec<UpdateSource>,
     pub target: Target,
 }
 
@@ -54,6 +56,20 @@ impl Default for AppConfig {
                     name: "ident.me".into(),
                     url: "https://v4.ident.me".into(),
                     enabled: false,
+                },
+            ],
+            update_sources: vec![
+                UpdateSource {
+                    name: "GitHub".into(),
+                    url:
+                        "https://github.com/imussa/ddns-agent/releases/latest/download/latest.json"
+                            .into(),
+                    enabled: true,
+                },
+                UpdateSource {
+                    name: "ECS".into(),
+                    url: "https://ddns.cloud.imussa.cn/updates/latest.json".into(),
+                    enabled: true,
                 },
             ],
             target: Target::default(),
@@ -129,6 +145,25 @@ pub struct IpSource {
 }
 
 impl Default for IpSource {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            url: String::new(),
+            enabled: true,
+        }
+    }
+}
+
+/// 更新源：`latest.json` 的地址。列表顺序就是尝试顺序，前面的连不上才轮后面的。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct UpdateSource {
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+}
+
+impl Default for UpdateSource {
     fn default() -> Self {
         Self {
             name: String::new(),

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { KeyRound, Plus, Radar, Trash2, Unplug, Wifi } from "lucide-react";
+import { ChevronDown, ChevronUp, KeyRound, Plus, Radar, Trash2, Unplug, Wifi } from "lucide-react";
 import {
   api,
   defaultConfig,
@@ -10,6 +10,7 @@ import {
   type IpSource,
   type ProbeResult,
   type TransportKind,
+  type UpdateSource,
 } from "../lib/api";
 import { setRegisterAck, useMqttStatus, useRegisterAck, useReporter } from "../lib/store";
 import { relativeTime } from "../lib/format";
@@ -98,6 +99,36 @@ export default function Settings() {
     setCfg((prev) => ({
       ...prev,
       ipSources: prev.ipSources.filter((_, i) => i !== index),
+    }));
+
+  const patchUpdateSource = (index: number, patch: Partial<UpdateSource>) =>
+    setCfg((prev) => ({
+      ...prev,
+      updateSources: prev.updateSources.map((source, i) =>
+        i === index ? { ...source, ...patch } : source,
+      ),
+    }));
+
+  // 顺序就是尝试顺序，所以上移下移是实在的功能，不是装饰
+  const moveUpdateSource = (index: number, delta: number) =>
+    setCfg((prev) => {
+      const target = index + delta;
+      if (target < 0 || target >= prev.updateSources.length) return prev;
+      const next = [...prev.updateSources];
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...prev, updateSources: next };
+    });
+
+  const addUpdateSource = () =>
+    setCfg((prev) => ({
+      ...prev,
+      updateSources: [...prev.updateSources, { name: "自定义", url: "", enabled: true }],
+    }));
+
+  const removeUpdateSource = (index: number) =>
+    setCfg((prev) => ({
+      ...prev,
+      updateSources: prev.updateSources.filter((_, i) => i !== index),
     }));
 
   const guard = () => {
@@ -380,6 +411,83 @@ export default function Settings() {
         {autostartError ? (
           <p className="mt-2 text-[10.5px] text-rose-300/80">{autostartError}</p>
         ) : null}
+      </Card>
+
+      <Card className="p-4">
+        <SectionHeading
+          title="更新源"
+          hint="按顺序尝试，前面的连不上才轮到后面的"
+          badge={
+            <Badge tone="muted">
+              {cfg.updateSources.filter((source) => source.enabled).length} 个启用
+            </Badge>
+          }
+        />
+
+        <div className="space-y-1.5">
+          {cfg.updateSources.map((source, index) => (
+            <div
+              key={index}
+              className="flex items-center gap-2 rounded-lg border border-[#1e2836] bg-[#0b1119] px-2.5 py-2"
+            >
+              <input
+                type="checkbox"
+                checked={source.enabled}
+                onChange={(event) => patchUpdateSource(index, { enabled: event.target.checked })}
+                className="h-3.5 w-3.5 shrink-0 accent-sky-500"
+              />
+              <input
+                value={source.name}
+                onChange={(event) => patchUpdateSource(index, { name: event.target.value })}
+                placeholder="名称"
+                className="w-24 shrink-0 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-[11.5px] text-[#c7d3e0] outline-none transition-colors focus:border-[#1e2836] focus:bg-[#0f151e]"
+              />
+              <input
+                value={source.url}
+                onChange={(event) => patchUpdateSource(index, { url: event.target.value })}
+                placeholder="https://.../latest.json"
+                className="min-w-0 flex-1 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 font-mono text-[11px] text-[#8b9bb0] outline-none transition-colors focus:border-[#1e2836] focus:bg-[#0f151e]"
+              />
+              <button
+                type="button"
+                onClick={() => moveUpdateSource(index, -1)}
+                disabled={index === 0}
+                className="rounded p-1 text-[#5d6b80] transition-colors hover:bg-[#16202c] hover:text-[#c7d3e0] disabled:opacity-30 disabled:hover:bg-transparent"
+                title="上移"
+              >
+                <ChevronUp size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => moveUpdateSource(index, 1)}
+                disabled={index === cfg.updateSources.length - 1}
+                className="rounded p-1 text-[#5d6b80] transition-colors hover:bg-[#16202c] hover:text-[#c7d3e0] disabled:opacity-30 disabled:hover:bg-transparent"
+                title="下移"
+              >
+                <ChevronDown size={13} />
+              </button>
+              <button
+                type="button"
+                onClick={() => removeUpdateSource(index)}
+                className="rounded p-1 text-[#5d6b80] transition-colors hover:bg-rose-500/10 hover:text-rose-300"
+                title="删除"
+              >
+                <Trash2 size={13} />
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-2 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={addUpdateSource}
+            className="flex items-center gap-1 rounded-md border border-[#1e2836] px-2 py-1 text-[10.5px] text-[#8b9bb0] transition-colors hover:bg-[#16202c]"
+          >
+            <Plus size={11} /> 添加
+          </button>
+          <span className="text-[10px] text-[#4f5d70]">全都不启用时，用安装包里内置的地址</span>
+        </div>
       </Card>
 
       <Card className="p-4">

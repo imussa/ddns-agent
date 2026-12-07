@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager, Url};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::logging;
@@ -34,8 +34,34 @@ struct ProgressPayload {
     total: Option<u64>,
 }
 
+/// 配置里启用的更新源，顺序原样保留。一个都没启用就返回空，
+/// 交给插件回落到 tauri.conf.json 里写死的那份。
+fn endpoints(app: &AppHandle) -> Vec<Url> {
+    let sources = app
+        .try_state::<crate::AppState>()
+        .and_then(|state| {
+            state
+                .config
+                .lock()
+                .ok()
+                .map(|guard| guard.update_sources.clone())
+        })
+        .unwrap_or_default();
+
+    sources
+        .iter()
+        .filter(|source| source.enabled)
+        .filter_map(|source| Url::parse(source.url.trim()).ok())
+        .collect()
+}
+
 pub async fn check(app: &AppHandle) -> Result<Option<Update>, String> {
-    let updater = app.updater().map_err(|err| err.to_string())?;
+    let mut builder = app.updater_builder();
+    let urls = endpoints(app);
+    if !urls.is_empty() {
+        builder = builder.endpoints(urls).map_err(|err| err.to_string())?;
+    }
+    let updater = builder.build().map_err(|err| err.to_string())?;
     updater.check().await.map_err(|err| err.to_string())
 }
 
@@ -92,16 +118,16 @@ pub fn app_info(app: AppHandle) -> AppInfo {
         .and_then(|value| value.get("pubkey"))
         .and_then(|value| value.as_str())
         .unwrap_or_default();
-    let endpoint = updater
-        .and_then(|value| value.get("endpoints"))
-        .and_then(|value| value.as_array())
-        .and_then(|list| list.first())
-        .and_then(|value| value.as_str())
+
+    // 显示当前生效的第一个源，用户改完顺序这里会跟着变
+    let endpoint = endpoints(&app)
+        .first()
+        .map(|url| url.to_string())
         .unwrap_or_default();
 
     AppInfo {
         version: app.package_info().version.to_string(),
-        endpoint: endpoint.to_string(),
+        endpoint,
         key_fingerprint: fingerprint(pubkey),
     }
 }
