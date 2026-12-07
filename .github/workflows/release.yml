@@ -65,6 +65,10 @@ jobs:
           releaseBody: |
             下载 `DDNS Agent_*_x64_zh-CN.msi` 安装（当前用户，不需要管理员）。
 
+            这一版多了「隧道」页：内置 frpc，隧道在界面里填，启停跟着应用走。
+            注意 Windows Defender 可能把 frpc.exe 报成 `PUA:Win32/FRProxy`，需要先在
+            「病毒和威胁防护 → 排除项」里放行安装目录，否则它会被拦下不执行。
+
             已经装着旧版的客户端，启动 30 秒后会自动检查到这一版并提示更新。
           # 顺便产出 latest.json，客户端更新就靠它
           uploadUpdaterJson: true
