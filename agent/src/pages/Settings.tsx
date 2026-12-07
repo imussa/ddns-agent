@@ -52,6 +52,11 @@ export default function Settings() {
   const fullName = fqdnOf(cfg.target.rr, serverDomain);
   const warning = ack?.warning || reporter.warning || "";
   const wsTransport = cfg.mqtt.transport === "ws" || cfg.mqtt.transport === "wss";
+  // 发布版里插件会拒绝非 https 的更新源，这里提前挑出来，别等检查更新时才失败
+  const badUpdateUrls = cfg.updateSources.filter(
+    (source) =>
+      source.enabled && source.url.trim() !== "" && !source.url.trim().startsWith("https://"),
+  );
 
   useEffect(() => {
     if (!isTauri) return;
@@ -488,6 +493,13 @@ export default function Settings() {
           </button>
           <span className="text-[10px] text-[#4f5d70]">全都不启用时，用安装包里内置的地址</span>
         </div>
+
+        {badUpdateUrls.length > 0 ? (
+          <p className="mt-2 text-[10.5px] text-amber-300/80">
+            这些地址不是 https，正式版会拒绝拉取：
+            {badUpdateUrls.map((source) => source.name || source.url).join("、")}
+          </p>
+        ) : null}
       </Card>
 
       <Card className="p-4">
